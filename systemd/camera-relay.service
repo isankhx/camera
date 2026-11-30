@@ -1,0 +1,14 @@
+[Unit]
+Description=Optional MJPEG to H264 relay for MediaMTX RTSP/WebRTC
+After=network.target camera-server.service mediamtx.service
+Wants=mediamtx.service
+
+[Service]
+Type=simple
+User=pi
+ExecStart=/usr/bin/ffmpeg -hide_banner -loglevel warning -re -f mjpeg -i http://127.0.0.1:8000/stream -an -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -f rtsp rtsp://127.0.0.1:8554/cam
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

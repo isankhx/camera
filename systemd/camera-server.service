@@ -1,0 +1,17 @@
+[Unit]
+Description=Raspberry Pi Camera Station web server
+After=network.target camera-capture.service
+Wants=camera-capture.service
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/opt/camera-station
+EnvironmentFile=-/etc/camera-station.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/camera-station/.venv/bin/python /opt/camera-station/server.py --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

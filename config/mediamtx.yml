@@ -1,0 +1,8 @@
+# Optional RTSP + WebRTC gateway. Requires MediaMTX and ffmpeg.
+rtsp: yes
+rtspAddress: :8554
+webrtc: yes
+webrtcAddress: :8889
+paths:
+  cam:
+    source: publisher

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111116">
+  <title>Camera Station — Drone Control</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="guest">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">C</div>
+      <div><b>CAMERA STATION</b><small>DRONE · LIVE MONITORING</small></div>
+    </div>
+    <div class="header-actions">
+      <span id="state" class="pill"><i></i> ПОДКЛЮЧЕНИЕ</span>
+      <button id="theme-toggle" class="icon-button" type="button" aria-label="Сменить тему" title="Сменить тему">☼</button>
+      <button id="refresh" class="icon-button" type="button" aria-label="Обновить" title="Обновить">↻</button>
+      <button id="auth-btn" class="login-button" type="button" hidden>Вход</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="dashboard" class="page active">
+      <div class="page-heading"><div><p class="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p><h1>Обзор</h1></div><span class="live-label"><i></i> LIVE SYSTEM</span></div>
+      <div class="connection-card glass-card">
+        <div class="connection-icon">⌁</div>
+        <div class="connection-copy"><small>СОСТОЯНИЕ КАМЕРЫ</small><strong id="connection-title">Ожидание подключения</strong></div>
+        <div class="connection-meta"><span>Видеоканал</span><b id="hud">Ожидание кадров…</b></div>
+      </div>
+      <div class="video-card glass-card">
+        <div class="card-heading"><div><span class="eyebrow">ОСНОВНОЙ ПОТОК</span><h2>Изображение с камеры</h2></div><span class="stream-badge"><i></i> LIVE</span></div>
+        <div class="video-wrap"><img id="video" alt="Видеопоток с камеры дрона"><div class="video-overlay">CAM 01 <span>MJPEG STREAM</span></div></div>
+        <div class="video-footer"><span>Raspberry Pi · OV5647</span><button id="snapshot" class="text-button">Сделать снимок ↗</button></div>
+      </div>
+      <div class="metric-grid">
+        <article class="metric-card"><span class="metric-icon">◷</span><label>Частота кадров</label><strong id="fps">—</strong><small>FPS</small></article>
+        <article class="metric-card"><span class="metric-icon">⌁</span><label>Битрейт</label><strong id="mbps">—</strong><small>Мбит/с</small></article>
+        <article class="metric-card"><span class="metric-icon">◎</span><label>Зрители</label><strong id="viewers">—</strong><small>подключено</small></article>
+        <article class="metric-card" data-admin><span class="metric-icon">●</span><label>Статус записи</label><strong id="recstate">Нет</strong><small>видеорегистратор</small></article>
+      </div>
+      <div class="actions dashboard-actions"><button id="recstart" data-admin>● Начать запись</button><button id="recstop" class="secondary" data-admin>Остановить запись</button></div>
+    </section>
+
+    <section id="camera" class="page" data-admin>
+      <div class="page-heading"><div><p class="eyebrow">ИЗОБРАЖЕНИЕ И ОПТИКА</p><h1>Камера</h1></div></div>
+      <div class="section-card glass-card"><h2>Профиль съёмки</h2><div class="row"><label>Профиль</label><select id="profile"><option value="balanced">Balanced · 720p30</option><option value="performance">Performance · 480p60</option><option value="fullhd">Full HD · 1080p30</option><option value="quality">Quality · 5 Мп</option></select><button id="applyprofile">Применить</button></div></div>
+      <div class="section-card glass-card"><h2>Параметры изображения</h2><div class="formgrid"><label>Ширина<input id="width" type="number" value="1280"></label><label>Высота<input id="height" type="number" value="720"></label><label>FPS<input id="camfps" type="number" value="30" min="1" max="60"></label><label>JPEG quality<input id="quality" type="number" value="85" min="20" max="100"></label><label>Экспозиция, µs<input id="exposure" type="number" placeholder="Авто"></label><label>Analogue gain<input id="gain" type="number" step="0.1" placeholder="Авто"></label><label>Яркость<input id="brightness" type="number" step="0.1" min="-1" max="1" value="0"></label><label>Контраст<input id="contrast" type="number" step="0.1" value="1"></label><label>Насыщенность<input id="saturation" type="number" step="0.1" value="1"></label><label>Баланс белого<select id="awb"><option value="auto">Авто</option><option value="tungsten">Лампы накаливания</option><option value="fluorescent">Люминесцентный</option><option value="daylight">Дневной свет</option><option value="cloudy">Облачно</option></select></label></div><label class="check-line"><input type="checkbox" id="rotate180"> Повернуть на 180°</label><button id="applycamera">Применить параметры</button><p class="hint">Доступные режимы зависят от сенсора. Изменение разрешения перезапускает конфигурацию камеры и может кратковременно прервать поток.</p></div>
+    </section>
+
+    <section id="recording" class="page" data-admin>
+      <div class="page-heading"><div><p class="eyebrow">ЛОКАЛЬНОЕ ХРАНИЛИЩЕ</p><h1>Запись и архив</h1></div></div>
+      <div class="section-card glass-card"><h2>Видеозапись</h2><div class="actions"><button id="record2">● Начать запись</button><button id="stop2" class="secondary">Остановить</button></div><p class="hint">Запись сегментами по 60 секунд в формате MKV. Файлы воспроизводятся в VLC или mpv.</p><h2>Таймлапс</h2><div class="row"><label>Интервал, секунд <input id="interval" type="number" value="10" min="1"></label><label>Количество кадров <input id="count" type="number" value="100" min="1"></label><button id="timelapse">Запустить</button><button id="timelapse-stop" class="secondary">Остановить</button></div></div>
+      <div class="section-card glass-card"><h2>Файлы</h2><div id="files">Загрузка архива…</div></div>
+    </section>
+
+    <section id="vision" class="page" data-admin>
+      <div class="page-heading"><div><p class="eyebrow">АНАЛИЗ ИЗОБРАЖЕНИЯ</p><h1>Computer Vision</h1></div></div>
+      <div class="section-card glass-card"><h2>Модули распознавания</h2><div class="checks"><label><input type="checkbox" id="motion"> Motion Detection</label><label><input type="checkbox" id="qr"> QR / Barcode</label><label><input type="checkbox" id="aruco"> ArUco (DICT_4X4_250)</label><label><input type="checkbox" id="yolo"> YOLO detection + tracking</label></div><button id="applyvision">Применить</button><p class="hint">ArUco требует OpenCV contrib. Для YOLO необходима локальная модель и Ultralytics.</p><pre id="visionresult">Ожидание анализа…</pre></div>
+    </section>
+
+    <section id="system" class="page" data-admin>
+      <div class="page-heading"><div><p class="eyebrow">МОНИТОРИНГ УСТРОЙСТВА</p><h1>Система</h1></div></div>
+      <div class="metric-grid system-grid"><article class="metric-card"><label>Температура CPU</label><strong id="temp">—</strong></article><article class="metric-card"><label>RAM</label><strong id="ram">—</strong></article><article class="metric-card"><label>Load average</label><strong id="load">—</strong></article><article class="metric-card"><label>Время работы</label><strong id="uptime">—</strong></article><article class="metric-card"><label>Свободно на диске</label><strong id="disk">—</strong></article><article class="metric-card"><label>Питание</label><strong id="power">—</strong></article></div>
+      <div class="section-card glass-card"><h2>Администраторы сайта</h2><div class="admin-summary"><strong id="admin-count">—</strong><span>учётных записей</span></div><div id="admin-list" class="admin-list">Загрузка списка…</div><p class="hint">IP-адреса показываются для контроля привязки учётных записей.</p></div>
+      <div class="section-card glass-card"><h2>Сетевые интерфейсы</h2><pre id="network">—</pre><h2>История FPS</h2><canvas id="chart" width="900" height="180"></canvas></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Основная навигация">
+    <button class="tab active" data-tab="dashboard"><span>⌂</span>Обзор</button>
+    <button class="tab" data-tab="camera" data-admin><span>◉</span>Камера</button>
+    <button class="tab" data-tab="recording" data-admin><span>▤</span>Архив</button>
+    <button class="tab" data-tab="vision" data-admin><span>⌕</span>CV</button>
+    <button class="tab" data-tab="system" data-admin><span>♙</span>Система</button>
+  </nav>
+
+  <dialog id="login"><form id="loginform"><div class="login-emblem">C</div><p class="eyebrow">SECURE ACCESS</p><h2>Вход администратора</h2><p class="hint" id="loginhint">Без входа доступен только просмотр видео.</p><label>Логин<input id="lg-user" name="username" autocomplete="username" maxlength="128" required></label><label>Пароль<input id="lg-pass" name="password" type="password" autocomplete="current-password" maxlength="256" required></label><p id="lg-error" class="error" role="alert"></p><div class="row"><button id="lg-submit" type="submit">Войти</button><button id="lg-cancel" type="button" class="secondary">Отмена</button></div></form></dialog>
+  <div id="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

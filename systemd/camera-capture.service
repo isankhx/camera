@@ -1,0 +1,17 @@
+[Unit]
+Description=Raspberry Pi Camera Station capture daemon
+After=network.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/opt/camera-station
+ExecStart=/opt/camera-station/.venv/bin/python /opt/camera-station/capture.py --source csi --width 1280 --height 720 --fps 30 --quality 85
+Restart=always
+RestartPreventExitStatus=3
+# Камера вверх ногами: добавьте в ExecStart ключ --rotate180
+RestartSec=2
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
