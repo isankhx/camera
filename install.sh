@@ -22,8 +22,6 @@ if [[ ! -f /etc/camera-station.env ]]; then
 # Администратор: настройки камеры, запись, архив, CV. Без входа доступен только просмотр видео.
 CAM_USER=admin
 CAM_PASS_HASH=${ADMIN_HASH}
-# Укажите IP-адрес устройства, с которого разрешён вход (один IP на учётную запись).
-CAM_ALLOWED_IP=
 # Закрыть просмотр без входа: CAM_PUBLIC_VIEW=0
 # Срок сессии в часах: CAM_SESSION_HOURS=12
 # Если сайт открыт через HTTPS-прокси: CAM_COOKIE_SECURE=1
@@ -38,6 +36,5 @@ systemctl daemon-reload
 systemctl enable --now camera-capture.service camera-server.service
 IP=$(hostname -I | awk '{print $1}')
 echo "Installed. Open http://${IP}:8000"
-echo 'IMPORTANT: set CAM_ALLOWED_IP in /etc/camera-station.env to the client device IP, then restart camera-server.'
 echo 'Смена пароля: /opt/camera-station/.venv/bin/python /opt/camera-station/server.py --hash-password, затем CAM_PASS_HASH в /etc/camera-station.env и sudo systemctl restart camera-server'
 echo 'Optional RTSP/WebRTC relay is described in README.md; it is not enabled automatically.'
