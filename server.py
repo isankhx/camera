@@ -551,7 +551,7 @@ def mjpeg(limit, viewer_id):
         seq = hub.current_seq()
         last = 0
         while True:
-            new, frame = hub.wait(seq, 10)
+            new, frame = hub.wait(seq, 1)
             if not viewer_is_active(viewer_id):
                 break
             if new == seq or frame is None:
@@ -799,7 +799,7 @@ if __name__ == '__main__':
         print(generate_password_hash(first))
         raise SystemExit(0)
     if AUTH_ENABLED:
-        print(f"Auth: {len(ADMINS)} administrator account(s), IP-bound; view without login: {'yes' if PUBLIC_VIEW else 'no'}", flush=True)
+        print(f"Auth: {len(ADMINS)} administrator account(s), password-only; view without login: {'yes' if PUBLIC_VIEW else 'no'}", flush=True)
     else:
         print('WARNING: CAM_USER and CAM_PASS/CAM_PASS_HASH are not set; everyone on the network is an administrator.', flush=True)
     print(f'Camera Station listening on http://{args.host}:{args.port}', flush=True)
