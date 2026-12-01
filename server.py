@@ -399,6 +399,7 @@ class Hub:
         self.frame = None
         self.seq = 0
         self.viewers = 0
+        self.connections = 0
         self.last = None
         self.history = deque(maxlen=120)
 
@@ -419,13 +420,15 @@ class Hub:
             self.cv.wait_for(lambda: self.seq != seq, timeout)
             return self.seq, self.frame
 
-    def add_viewer(self, delta):
+    def add_viewer(self, delta, count_as_viewer=True):
         with self.cv:
-            self.viewers = max(0, self.viewers + delta)
+            self.connections = max(0, self.connections + delta)
+            if count_as_viewer:
+                self.viewers = max(0, self.viewers + delta)
 
     def has_viewers(self):
         with self.cv:
-            return self.viewers > 0
+            return self.connections > 0
 
     def stats(self):
         with self.cv:
@@ -545,8 +548,8 @@ def static_file(name):
     return send_from_directory(os.path.join(ROOT, 'static'), name)
 
 
-def mjpeg(limit, viewer_id):
-    hub.add_viewer(+1)
+def mjpeg(limit, viewer_id, count_as_viewer=True):
+    hub.add_viewer(+1, count_as_viewer)
     try:
         seq = hub.current_seq()
         last = 0
@@ -564,7 +567,7 @@ def mjpeg(limit, viewer_id):
             yield (b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '
                    + str(len(frame)).encode() + b'\r\n\r\n' + frame + b'\r\n')
     finally:
-        hub.add_viewer(-1)
+        hub.add_viewer(-1, count_as_viewer)
         remove_viewer(viewer_id)
 
 
@@ -574,7 +577,7 @@ def stream():
     fps = max(0, min(60, request.args.get('fps', 0, type=float)))
     role = 'admin' if (not AUTH_ENABLED or current_session() is not None) else 'viewer'
     viewer_id = register_viewer(client_ip(), request.headers.get('User-Agent', ''), role)
-    return Response(mjpeg(fps, viewer_id), mimetype='multipart/x-mixed-replace; boundary=frame',
+    return Response(mjpeg(fps, viewer_id, role == 'viewer'), mimetype='multipart/x-mixed-replace; boundary=frame',
                     headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 
 
