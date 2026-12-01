@@ -44,30 +44,29 @@ Restart after changes:
 sudo systemctl restart camera-capture camera-server
 ```
 
-## Authentication, IP binding and roles
+## Authentication and roles
 
 Two roles:
 
 - **Viewer** (not signed in): sees the live video and snapshot only (`/`, `/stream`, `/snapshot.jpg`, public part of `/api/status`).
 - **Administrator** (signed in): camera settings, recording, archive, computer vision, timelapse, system status and administrator directory.
 
-Administrator login requires **both** a valid username/password and the exact client IP assigned to that account. One account can have only one configured IP. The server reads the address from `request.remote_addr`; do not put the application behind a reverse proxy unless it is configured to pass the real client address safely.
+Administrator login requires a valid username and password. IP binding is disabled: administrators can sign in from different client IP addresses. IP addresses are still collected for the administrator-only connected-viewers monitor. The server uses `request.remote_addr`; behind a reverse proxy, configure trusted client-IP forwarding carefully before relying on the displayed address.
 
 For the legacy single-account installation, edit `/etc/camera-station.env`:
 
 ```ini
 CAM_USER=admin
 CAM_PASS_HASH=<hash>
-CAM_ALLOWED_IP=192.168.1.25  # IP of the computer/tablet used to sign in
 CAM_PUBLIC_VIEW=1
 CAM_SESSION_HOURS=12
 CAM_COOKIE_SECURE=0
 ```
 
-For multiple administrators, use `CAM_ADMINS` instead of `CAM_USER`/`CAM_PASS_HASH`. It is a JSON object; each entry must contain a password hash and exactly one IP address:
+For multiple administrators, use `CAM_ADMINS` instead of `CAM_USER`/`CAM_PASS_HASH`. It is a JSON object; each entry needs a password hash. Legacy `ip` properties are ignored:
 
 ```ini
-CAM_ADMINS={"admin":{"password_hash":"scrypt:...","ip":"192.168.1.25"},"operator":{"password_hash":"scrypt:...","ip":"192.168.1.26"}}
+CAM_ADMINS={"admin":{"password_hash":"scrypt:..."},"operator":{"password_hash":"scrypt:..."}}
 ```
 
 Generate each hash with:
@@ -76,11 +75,11 @@ Generate each hash with:
 /opt/camera-station/.venv/bin/python /opt/camera-station/server.py --hash-password
 ```
 
-Put the resulting hash in the JSON value. Protect `/etc/camera-station.env` (`sudo chmod 600 /etc/camera-station.env`) and restart with `sudo systemctl restart camera-server`. The System tab displays administrator count and login/IP pairs; password material is never sent to the browser. The `/api/admins` endpoint is administrator-only.
+Put the resulting hash in the JSON value. Protect `/etc/camera-station.env` (`sudo chmod 600 /etc/camera-station.env`) and restart with `sudo systemctl restart camera-server`. The System tab displays administrator count and logins; password material is never sent to the browser. The `/api/admins` endpoint is administrator-only. The same tab also shows active video viewers, their observed IP, approximate device/browser, connection time and last frame time. An administrator can disconnect a viewer. The monitor tracks MJPEG `/stream` connections, not one-off snapshots.
 
-The installer creates the legacy `admin` account but leaves `CAM_ALLOWED_IP` blank. Set it to the client device's LAN IP before attempting to sign in. A blank or incorrect IP denies login. Reserve that client IP in the router's DHCP settings or configure a static address; otherwise a changing address will lock the account out. To see the address on Windows, run `ipconfig` and use the IPv4 address of the active Wi-Fi/Ethernet adapter.
+The installer creates the legacy `admin` account. No client IP configuration is required for administrator login.
 
-Browser login creates a server-side session (random token in an HttpOnly, SameSite=Lax cookie, bound to the same IP and revoked on logout or server restart). Every state-changing request needs the `X-CSRF-Token` header returned by `/api/me` and must come from the same origin. Five failed logins from one address block it for five minutes. Scripts can use HTTP Basic (`curl -u admin:password`), which also enforces the account's IP binding.
+Browser login creates a server-side session (random token in an HttpOnly, SameSite=Lax cookie; revoked on logout or server restart and not bound to the client IP). Every state-changing request needs the `X-CSRF-Token` header returned by `/api/me` and must come from the same origin. Five failed logins from one address block it for five minutes. Scripts can use HTTP Basic (`curl -u admin:password`); it also checks the password but does not check the client IP.
 
 HTTP is not encrypted: on plain HTTP the password and session cookie can be intercepted by anyone on the same network. Keep it on a trusted LAN or put it behind HTTPS (Caddy/nginx) or a VPN, and set `CAM_COOKIE_SECURE=1` when using HTTPS. Do not expose port 8000 directly to the Internet. Sessions are cleared when the server restarts.
 
@@ -99,6 +98,8 @@ Supported profiles: `performance`, `balanced`, `fullhd`, `quality`.
 Other endpoints:
 
 - `GET /api/status` — camera, stream, recording and system status.
+- `GET /api/viewers` — administrator-only active MJPEG viewers.
+- `POST /api/viewers/<id>/disconnect` — administrator-only viewer disconnect.
 - `GET /stream?fps=20` — MJPEG stream; `fps=0` means no server-side frame-rate cap.
 - `GET /snapshot.jpg` — newest frame.
 - `POST /api/record/start` and `POST /api/record/stop` — segmented MKV recording (`CAM_SEGMENT_SECONDS`, `CAM_MIN_FREE_MB`).
