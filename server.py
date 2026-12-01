@@ -42,8 +42,8 @@ vision = VisionProcessor()
 # --------------------------------------------------------------------------- #
 # Авторизация: без входа можно только смотреть видео, администратор управляет
 # --------------------------------------------------------------------------- #
-# Учётные записи: CAM_ADMINS — JSON-словарь {логин: {password_hash, ip}}.
-# Для совместимости поддерживается одна старая учётка CAM_USER/CAM_PASS_HASH + CAM_ALLOWED_IP.
+# Учётные записи CAM_ADMINS: {логин: {password_hash}}. Старое поле ip игнорируется.
+# Для совместимости поддерживается CAM_USER/CAM_PASS_HASH; CAM_ALLOWED_IP больше не используется.
 ADMINS_RAW = os.getenv('CAM_ADMINS', '').strip()
 try:
     ADMINS = json.loads(ADMINS_RAW) if ADMINS_RAW else {}
@@ -55,13 +55,11 @@ if not ADMINS and os.getenv('CAM_USER'):
     legacy_hash = os.getenv('CAM_PASS_HASH', '').strip()
     legacy_pass = os.getenv('CAM_PASS', '')
     if legacy_hash or legacy_pass:
-        ADMINS[os.getenv('CAM_USER')] = {'password_hash': legacy_hash, 'password': legacy_pass,
-                                         'ip': os.getenv('CAM_ALLOWED_IP', '').strip()}
+        ADMINS[os.getenv('CAM_USER')] = {'password_hash': legacy_hash, 'password': legacy_pass}
 for admin_name, account in ADMINS.items():
     if (not isinstance(admin_name, str) or not admin_name or not isinstance(account, dict)
-            or 'ip' not in account or not isinstance(account.get('ip'), str)
             or not (account.get('password_hash') or account.get('password'))):
-        raise SystemExit(f'Invalid admin account {admin_name!r}: each account needs password_hash/password and one exact ip')
+        raise SystemExit(f'Invalid admin account {admin_name!r}: each account needs password_hash/password')
     if account.get('password_hash'):
         try:
             check_password_hash(account['password_hash'], '')
@@ -81,6 +79,85 @@ _fails = {}
 _fails_lock = threading.Lock()
 _sessions = {}
 _sessions_lock = threading.Lock()
+
+# Активные браузерные видеоподключения. Heartbeat здесь не нужен: живой MJPEG-поток
+# обновляет last_seen на каждом кадре; зависшие записи очищаются по TTL.
+_viewers = {}
+_viewers_lock = threading.Lock()
+VIEWER_TTL = 30
+
+
+def describe_client(user_agent):
+    ua = (user_agent or '').lower()
+    if 'ipad' in ua:
+        device = 'iPad'
+    elif 'iphone' in ua:
+        device = 'iPhone'
+    elif 'android' in ua:
+        device = 'Android'
+    elif 'windows' in ua:
+        device = 'Windows PC'
+    elif 'macintosh' in ua or 'mac os' in ua:
+        device = 'Mac'
+    elif 'linux' in ua:
+        device = 'Linux'
+    else:
+        device = 'Неизвестное устройство'
+    if 'edg/' in ua:
+        browser = 'Edge'
+    elif 'opr/' in ua or 'opera' in ua:
+        browser = 'Opera'
+    elif 'firefox/' in ua:
+        browser = 'Firefox'
+    elif 'chrome/' in ua and 'chromium' not in ua:
+        browser = 'Chrome'
+    elif 'safari/' in ua:
+        browser = 'Safari'
+    else:
+        browser = 'Неизвестный браузер'
+    return device, browser
+
+
+def register_viewer(ip, user_agent, role='viewer'):
+    now = time.time()
+    device, browser = describe_client(user_agent)
+    viewer_id = secrets.token_urlsafe(18)
+    with _viewers_lock:
+        for key in [key for key, value in _viewers.items()
+                    if now - value['last_seen'] > VIEWER_TTL or value.get('disconnected')]:
+            _viewers.pop(key, None)
+        _viewers[viewer_id] = {
+            'id': viewer_id, 'ip': ip, 'device': device, 'browser': browser,
+            'user_agent': (user_agent or '')[:300], 'connected_at': now,
+            'last_seen': now, 'role': role, 'disconnected': False
+        }
+    return viewer_id
+
+
+def viewer_is_active(viewer_id):
+    with _viewers_lock:
+        item = _viewers.get(viewer_id)
+        if not item or item.get('disconnected'):
+            return False
+        item['last_seen'] = time.time()
+        return True
+
+
+def remove_viewer(viewer_id):
+    with _viewers_lock:
+        _viewers.pop(viewer_id, None)
+
+
+def active_viewers():
+    now = time.time()
+    with _viewers_lock:
+        for key in [key for key, value in _viewers.items()
+                    if now - value['last_seen'] > VIEWER_TTL or value.get('disconnected')]:
+            _viewers.pop(key, None)
+        return [
+            {key: value[key] for key in ('id', 'ip', 'device', 'browser', 'connected_at', 'last_seen')}
+            for value in _viewers.values() if value.get('role') == 'viewer'
+        ]
 
 
 def _b(text):
@@ -137,14 +214,14 @@ def _digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(username, ip):
+def create_session(username):
     token, csrf, now = secrets.token_urlsafe(32), secrets.token_urlsafe(24), time.time()
     with _sessions_lock:
         for key in [k for k, v in _sessions.items() if v['expires'] <= now]:
             del _sessions[key]
         while len(_sessions) >= MAX_SESSIONS:
             del _sessions[min(_sessions, key=lambda k: _sessions[k]['created'])]
-        _sessions[_digest(token)] = {'csrf': csrf, 'created': now, 'expires': now + SESSION_SECONDS, 'user': username, 'ip': ip}
+        _sessions[_digest(token)] = {'csrf': csrf, 'created': now, 'expires': now + SESSION_SECONDS, 'user': username}
     return token, csrf
 
 
@@ -154,7 +231,7 @@ def current_session():
         return None
     with _sessions_lock:
         sess = _sessions.get(_digest(token))
-        if sess and sess['expires'] > time.time() and sess.get('ip') == client_ip():
+        if sess and sess['expires'] > time.time():
             return sess
         if sess:
             del _sessions[_digest(token)]
@@ -177,10 +254,11 @@ def basic_ok():
     if login_wait(ip):
         return False
     account = check_credentials(a.username or '', a.password or '')
-    ok = bool(account and hmac.compare_digest(_b(account['ip'].strip()), _b(ip)))
-    if not ok:
+    if not account:
         register_fail(ip)
-    return ok
+    else:
+        clear_fails(ip)
+    return bool(account)
 
 
 def is_admin():
@@ -264,13 +342,9 @@ def api_login():
         register_fail(ip)
         time.sleep(0.4)
         return jsonify({'ok': False, 'error': 'Неверный логин или пароль'}), 401
-    if not hmac.compare_digest(_b(account['ip'].strip()), _b(ip)):
-        register_fail(ip)
-        time.sleep(0.4)
-        return jsonify({'ok': False, 'error': 'Вход запрещён: IP-адрес не закреплён за этой учётной записью'}), 403
     clear_fails(ip)
     destroy_session()
-    token, csrf = create_session(username, ip)
+    token, csrf = create_session(username)
     resp = jsonify({'ok': True, 'user': username, 'csrf': csrf})
     resp.set_cookie(COOKIE_NAME, token, max_age=SESSION_SECONDS, httponly=True,
                     samesite='Lax', secure=COOKIE_SECURE, path='/')
@@ -292,8 +366,28 @@ def api_logout():
 def api_admins():
     # Пароли и хэши никогда не передаются в браузер.
     return jsonify({'count': len(ADMINS), 'admins': [
-        {'login': name, 'ip': account['ip']} for name, account in sorted(ADMINS.items())
+        {'login': name} for name in sorted(ADMINS)
     ]})
+
+@app.get('/api/viewers')
+@admin_required
+def api_viewers():
+    viewers = active_viewers()
+    return jsonify({'count': len(viewers), 'viewers': sorted(viewers, key=lambda item: item['connected_at'])})
+
+
+@app.post('/api/viewers/<viewer_id>/disconnect')
+@admin_required
+def api_viewer_disconnect(viewer_id):
+    with _viewers_lock:
+        viewer = _viewers.get(viewer_id)
+        if not viewer or viewer.get('role') != 'viewer':
+            return jsonify({'ok': False, 'error': 'Зритель не найден или уже отключён'}), 404
+        viewer['disconnected'] = True
+    with hub.cv:
+        hub.cv.notify_all()
+    return jsonify({'ok': True})
+
 
 
 # --------------------------------------------------------------------------- #
@@ -451,13 +545,15 @@ def static_file(name):
     return send_from_directory(os.path.join(ROOT, 'static'), name)
 
 
-def mjpeg(limit):
+def mjpeg(limit, viewer_id):
     hub.add_viewer(+1)
     try:
         seq = hub.current_seq()
         last = 0
         while True:
             new, frame = hub.wait(seq, 10)
+            if not viewer_is_active(viewer_id):
+                break
             if new == seq or frame is None:
                 continue
             seq = new
@@ -469,13 +565,16 @@ def mjpeg(limit):
                    + str(len(frame)).encode() + b'\r\n\r\n' + frame + b'\r\n')
     finally:
         hub.add_viewer(-1)
+        remove_viewer(viewer_id)
 
 
 @app.get('/stream')
 @viewer_required
 def stream():
     fps = max(0, min(60, request.args.get('fps', 0, type=float)))
-    return Response(mjpeg(fps), mimetype='multipart/x-mixed-replace; boundary=frame',
+    role = 'admin' if (not AUTH_ENABLED or current_session() is not None) else 'viewer'
+    viewer_id = register_viewer(client_ip(), request.headers.get('User-Agent', ''), role)
+    return Response(mjpeg(fps, viewer_id), mimetype='multipart/x-mixed-replace; boundary=frame',
                     headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 
 
